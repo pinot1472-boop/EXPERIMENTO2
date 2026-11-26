@@ -118,9 +118,14 @@ def process_signal(sym, tf, sg):
             return False
         if trader.has_trade(sym):
             return False                       # ya hay operacion en este simbolo: se deja correr el trailing
+        if trader.exited_on_or_after(sym, sg["bar_time"]):
+            return False                       # cerro en esta misma vela: el backtest tampoco reabre
+        if trader.halted():
+            log.info("Freno semanal activo: señal %s omitida", sym)
+            return False
         if trader.open_count() >= config.MAX_OPEN:
-            tg.send(fmt_signal(sym, tf, sg, f"⏭️ Señal omitida: máximo de {config.MAX_OPEN} posiciones abiertas"))
-            return True
+            log.info("Señal omitida (máx. %d posiciones): %s %s", config.MAX_OPEN, sym, tf)
+            return False
         try:
             ok, info = trader.open_trade(sym, tf, sg, sg["bar_time"])
         except Exception as e:  # noqa

@@ -72,6 +72,7 @@ LEVERAGE = _i("LEVERAGE", 3)
 MAX_OPEN = _i("MAX_OPEN", 5)
 MONITOR_SECS = _i("MONITOR_SECS", 30)
 MAX_SLIPPAGE_R = _f("MAX_SLIPPAGE_R", 0.15)
+WEEKLY_LOSS_R = _f("WEEKLY_LOSS_R", 6)   # real: si las cerradas de 7 dias suman <= -N R, no se abren mas (0 = apagado)
 
 STATE_FILE = _s("STATE_FILE", "state.json")
 

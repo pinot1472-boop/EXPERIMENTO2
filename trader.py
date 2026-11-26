@@ -25,7 +25,8 @@ class Trader:
         self.bx = bx
         self.p = params
         self.lock = threading.Lock()
-        self.state = {"trades": {}, "seen": [], "closed": []}
+        self.state = {"trades": {}, "seen": [], "closed": [], "last_exit_bar": {}}
+        self._halt_warned = 0.0
         if os.path.exists(config.STATE_FILE):
             try:
                 with open(config.STATE_FILE) as f:
@@ -54,6 +55,24 @@ class Trader:
 
     def has_trade(self, symbol):
         return symbol in self.state["trades"]
+
+    def exited_on_or_after(self, symbol, bar_time):
+        """El backtest no reabre en la misma vela en que cierra: aqui igual."""
+        return bar_time <= self.state.get("last_exit_bar", {}).get(symbol, 0)
+
+    def halted(self):
+        """Solo en REAL: freno de seguridad si las operaciones reales de los ultimos 7 dias suman <= -WEEKLY_LOSS_R."""
+        if config.DRY_RUN or config.WEEKLY_LOSS_R <= 0:
+            return False
+        since = time.time() - 7 * 86400
+        r = sum(x["r_net"] for x in self.state["closed"] if not x.get("paper") and x["closed"] >= since)
+        if r > -config.WEEKLY_LOSS_R:
+            return False
+        if time.time() - self._halt_warned > 86400:
+            self._halt_warned = time.time()
+            tg.send(f"⛔ <b>Freno de seguridad</b>: las operaciones reales de los últimos 7 días suman {r:+.1f}R "
+                    f"(límite −{config.WEEKLY_LOSS_R:g}R). No se abren nuevas hasta que salgan de esa ventana.")
+        return True
 
     # ---------- apertura ----------
     def open_trade(self, symbol, tf, sg, bar_time_ms):
@@ -219,6 +238,7 @@ class Trader:
                    r_net=round(net, 3), bars=t["bars"], paper=t["paper"], closed=int(time.time()))
         with self.lock:
             self.state["trades"].pop(sym, None)
+            self.state.setdefault("last_exit_bar", {})[sym] = int(t.get("last_bar", 0))
             self.state["closed"].append(rec)
             self.state["closed"] = self.state["closed"][-2000:]
             self.save()

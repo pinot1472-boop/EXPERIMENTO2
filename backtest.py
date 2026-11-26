@@ -77,10 +77,10 @@ def run(args):
     breaks = [int(x) for x in args.breaks.split(",")]
     ktrails = [float(x) for x in args.ktrails.split(",")]
     syms = pick_symbols(bx, args.symbols)
-    print(f"{len(syms)} monedas · {args.days} dias · TFs {tfs} · rupturas {breaks} · trailing {ktrails} ATR · "
+    print(f"{args.strategy} · {len(syms)} monedas · {args.days} dias · TFs {tfs} · rupturas {breaks} · trailing {ktrails} ATR · "
           f"stop {args.kstop} ATR · EMA{args.ema} · fee {args.fee}%/lado + slip {args.slip}%/lado")
 
-    warm = max(args.ema * 2, max(breaks) + 1, 60)
+    warm = max(args.ema * 2, max(breaks) + 1, 60, 260 if args.strategy == "momentum" else 0)
     jobs = [(tf, s) for tf in tfs for s in syms]
 
     def fetch(job):
@@ -106,8 +106,9 @@ def run(args):
     for tf in tfs:
         for nb in breaks:
             for kt in ktrails:
-                var = f"n{nb}_k{kt:g}"
-                p = Params(n_break=nb, ema_len=args.ema, atr_len=14, k_stop=args.kstop, k_trail=kt)
+                var = (f"mom{args.lookback}x{args.thr:g}_k{kt:g}" if args.strategy == "momentum" else f"n{nb}_k{kt:g}")
+                p = Params(name=args.strategy, lookback=args.lookback, thr=args.thr, n_break=nb, ema_len=args.ema,
+                           atr_len=14, k_stop=args.kstop, k_trail=kt)
                 rs, rg, bars, costs, risks, res_cnt, dirs = [], [], [], [], [], {}, []
                 used, span = 0, 0.0
                 for s in syms:
@@ -172,6 +173,9 @@ def main(argv=None):
     ap.add_argument("--tfs", default="4h,1d")
     ap.add_argument("--symbols", type=int, default=40)
     ap.add_argument("--days", type=int, default=365)
+    ap.add_argument("--strategy", default=config.STRATEGY["name"], choices=["momentum", "donchian"])
+    ap.add_argument("--lookback", type=int, default=config.STRATEGY["lookback"], help="momentum: velas")
+    ap.add_argument("--thr", type=float, default=config.STRATEGY["thr"], help="momentum: umbral en ATR")
     ap.add_argument("--breaks", default=str(config.STRATEGY["n_break"]), help="longitudes Donchian a comparar, ej. 20,55")
     ap.add_argument("--ktrails", default=f"{config.STRATEGY['k_trail']:g}", help="multiplos ATR del trailing a comparar, ej. 2,3,4")
     ap.add_argument("--kstop", type=float, default=config.STRATEGY["k_stop"])

@@ -30,6 +30,21 @@ def tf_ms(tf):
     return config.TF_SECONDS[tf] * 1000
 
 
+def strat_desc():
+    if params.name == "momentum":
+        return f"momentum {params.lookback} velas > {params.thr:g} ATR"
+    return f"ruptura {params.n_break} velas · EMA{params.ema_len}"
+
+
+def why(sg, long, tf):
+    when = hhmm(sg["bar_time"] + tf_ms(tf))
+    if params.name == "momentum":
+        return (f"Momentum: movimiento de {sg['brk']:.1f} ATR en {params.lookback} velas "
+                f"({'al alza' if long else 'a la baja'}) · vela cerrada {when}")
+    return (f"Ruptura del {'máximo' if long else 'mínimo'} de {params.n_break} velas (+{sg['brk']:.1f} ATR) · "
+            f"precio {'sobre' if long else 'bajo'} la EMA{params.ema_len} · vela cerrada {when}")
+
+
 def hhmm(ms):
     return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).strftime("%d/%m %H:%M UTC")
 
@@ -95,8 +110,7 @@ def fmt_signal(sym, tf, sg, mode_txt, extra=""):
     cr = cost_r(sg["entry"], sg["sl"], config.FEE_PCT, config.SLIP_PCT)
     return (
         f"{'🟢▲ LONG' if long else '🔴▼ SHORT'} · <b>{sym}</b> · {tf} · tendencia\n"
-        f"Ruptura del {'máximo' if long else 'mínimo'} de {params.n_break} velas (+{sg['brk']:.1f} ATR) · "
-        f"precio {'sobre' if long else 'bajo'} la EMA{params.ema_len} · vela cerrada {hhmm(sg['bar_time'] + tf_ms(tf))}\n"
+        f"{why(sg, long, tf)}\n"
         f"━━━━━━━━━━━━━━\n"
         f"📍 Entrada: <code>{_px(sg['entry'])}</code>\n"
         f"🛑 Stop inicial: <code>{_px(sg['sl'])}</code> ({params.k_stop:g} ATR · riesgo {risk_pct:.2f}% · coste fees+slip ≈ {cr:.2f}R)\n"
@@ -123,8 +137,9 @@ def process_signal(sym, tf, sg):
         if trader.halted():
             log.info("Freno semanal activo: señal %s omitida", sym)
             return False
-        if trader.open_count() >= config.MAX_OPEN:
-            log.info("Señal omitida (máx. %d posiciones): %s %s", config.MAX_OPEN, sym, tf)
+        limit = config.PAPER_MAX_OPEN if config.DRY_RUN else config.MAX_OPEN
+        if limit and trader.open_count() >= limit:
+            log.info("Señal omitida (máx. %d posiciones): %s %s", limit, sym, tf)
             return False
         try:
             ok, info = trader.open_trade(sym, tf, sg, sg["bar_time"])
@@ -178,13 +193,16 @@ def scan_cycle(tf):
         for sg in r["signals"]:
             if sg["bar"] < r["n"] - config.SIGNAL_LOOKBACK:
                 continue
+            age = time.time() - (int(r["times"][sg["bar"]]) + tf_ms(tf)) / 1000.0
+            if age > config.SIGNAL_MAX_AGE_SECS:
+                continue                      # vela cerrada hace tiempo: el precio de entrada ya no es real
             if cost_r(sg["entry"], sg["sl"], config.FEE_PCT, config.SLIP_PCT) > config.MAX_COST_R:
                 dropped += 1
                 continue
             sigs.append((r["symbol"], dict(sg, bar_time=int(r["times"][sg["bar"]]))))
     sigs.sort(key=lambda x: x[1]["brk"], reverse=True)       # primero las rupturas mas fuertes
     sent = 0
-    for sym, sg in sigs[:config.MAX_SIGNALS_PER_CYCLE]:
+    for sym, sg in (sigs if config.DRY_RUN else sigs[:config.MAX_SIGNALS_PER_CYCLE]):
         try:
             if process_signal(sym, tf, sg):
                 sent += 1
@@ -234,7 +252,7 @@ def main():
             sys.exit(1)
         bx.set_hedge()
     tg.send(f"🤖 <b>Bot de tendencia BingX iniciado</b>\nModo: {mode}\n"
-            f"Temporalidades: {', '.join(config.TIMEFRAMES)} · ruptura {params.n_break} velas · EMA{params.ema_len} · "
+            f"Estrategia: {strat_desc()} · TF: {', '.join(config.TIMEFRAMES)} · "
             f"stop {params.k_stop:g} ATR · trailing {params.k_trail:g} ATR\n"
             f"Riesgo {config.RISK_PCT}% por operación · x{config.LEVERAGE} · máx. {config.MAX_OPEN} posiciones · "
             f"coste máx. {config.MAX_COST_R}R\n\n{trader.stats_text()}")

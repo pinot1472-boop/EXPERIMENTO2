@@ -69,7 +69,9 @@ MAX_COST_R = _f("MAX_COST_R", 0.25)  # descarta señales con coste ida y vuelta 
 # ---- riesgo / ejecucion
 RISK_PCT = _f("RISK_PCT", 0.5)       # % del equity arriesgado por operacion (las señales de tendencia estan correlacionadas)
 LEVERAGE = _i("LEVERAGE", 3)
-MAX_OPEN = _i("MAX_OPEN", 5)
+MAX_OPEN = _i("MAX_OPEN", 5)                 # solo REAL
+PAPER_MAX_OPEN = _i("PAPER_MAX_OPEN", 0)     # papel: 0 = sin tope (se registran todas las señales; MAX_OPEN se simula luego con analiza_csv)
+SIGNAL_MAX_AGE_SECS = _i("SIGNAL_MAX_AGE_SECS", 900)  # ignora señales de velas cerradas hace mas de esto (evita entrar con precio viejo al arrancar)
 MONITOR_SECS = _i("MONITOR_SECS", 30)
 MAX_SLIPPAGE_R = _f("MAX_SLIPPAGE_R", 0.15)
 WEEKLY_LOSS_R = _f("WEEKLY_LOSS_R", 6)   # real: si las cerradas de 7 dias suman <= -N R, no se abren mas (0 = apagado)
@@ -78,6 +80,9 @@ STATE_FILE = _s("STATE_FILE", "state.json")
 
 # ---- estrategia: ruptura Donchian + filtro EMA + stop/trailing por ATR
 STRATEGY = dict(
+    name=_s("STRATEGY", "momentum").lower(),   # momentum | donchian
+    lookback=_i("MOM_LOOKBACK", 48),           # momentum: cambio de precio en N velas...
+    thr=_f("MOM_THR", 3.0),                    # ...superior a THR x ATR (primer cierre que lo cumple)
     n_break=_i("BREAK_LEN", 20),     # ruptura del maximo/minimo de las ultimas N velas
     ema_len=_i("EMA_LEN", 100),      # solo largos sobre la EMA, solo cortos bajo ella
     atr_len=_i("ATR_LEN", 14),

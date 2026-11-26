@@ -37,8 +37,10 @@ class Trader:
     # ---------- persistencia ----------
     def save(self):
         try:
-            with open(config.STATE_FILE, "w") as f:
+            tmp = config.STATE_FILE + ".tmp"
+            with open(tmp, "w") as f:
                 json.dump(self.state, f)
+            os.replace(tmp, config.STATE_FILE)
         except Exception as e:  # noqa
             log.warning("No se pudo guardar el estado: %s", e)
 
@@ -240,7 +242,7 @@ class Trader:
             self.state["trades"].pop(sym, None)
             self.state.setdefault("last_exit_bar", {})[sym] = int(t.get("last_bar", 0))
             self.state["closed"].append(rec)
-            self.state["closed"] = self.state["closed"][-2000:]
+            self.state["closed"] = self.state["closed"][-20000:]
             self.save()
         icon = "🏆" if net > 0.3 else "✅" if net > 0 else "❌"
         tg.send(f"{icon} <b>{sym}</b> {'LONG' if t['dir'] == 1 else 'SHORT'} · {t['tf']} cerrada ({how}{' · PAPEL' if t['paper'] else ''})\n"

@@ -22,6 +22,9 @@ import indicators as ind
 
 @dataclass
 class Params:
+    name: str = "momentum"      # momentum | donchian
+    lookback: int = 48          # momentum
+    thr: float = 3.0            # momentum
     n_break: int = 20
     ema_len: int = 100
     atr_len: int = 14
@@ -30,6 +33,8 @@ class Params:
 
     @property
     def warmup(self):
+        if self.name == "momentum":
+            return max(self.lookback + self.atr_len * 3, 250)
         return max(self.n_break + 1, self.ema_len * 2, self.atr_len * 3)
 
 
@@ -45,8 +50,34 @@ def atr_values(df, n):
     return ind.atr(pd.Series(df["high"].values), pd.Series(df["low"].values), pd.Series(df["close"].values), n).values
 
 
+def run_momentum(df, p):
+    """Momentum: primer cierre con |cambio en `lookback` velas| > thr x ATR. LONG si sube, SHORT si baja.
+    Misma salida (stop inicial k_stop x ATR + trailing) que la tendencia. `brk` = fuerza en ATR."""
+    c = df["close"].values
+    n = len(df)
+    atr = atr_values(df, p.atr_len)
+    ret = (pd.Series(c) - pd.Series(c).shift(p.lookback)).values / np.where(atr > 0, atr, np.nan)
+    signals = []
+    for i in range(max(p.warmup, p.lookback + 1), n):
+        a, r1, r0 = atr[i], ret[i], ret[i - 1]
+        if np.isnan(a) or a <= 0 or np.isnan(r1):
+            continue
+        if r1 > p.thr and not r0 > p.thr:
+            d = 1
+        elif r1 < -p.thr and not r0 < -p.thr:
+            d = -1
+        else:
+            continue
+        sl = c[i] - d * p.k_stop * a
+        signals.append(dict(dir=d, entry=float(c[i]), sl=float(sl), atr=float(a), brk=float(abs(r1)),
+                            bar=i, k_trail=p.k_trail, ema=float("nan")))
+    return dict(signals=signals, n=n, close=float(c[-1]), atr=atr, atr_last=float(atr[-1]) if n else float("nan"))
+
+
 def run_trend(df, p):
     """Devuelve dict(signals=[...], n=..., close=...). Solo velas cerradas; no mira al futuro."""
+    if p.name == "momentum":
+        return run_momentum(df, p)
     h, l, c = df["high"].values, df["low"].values, df["close"].values
     n = len(df)
     sc = pd.Series(c)

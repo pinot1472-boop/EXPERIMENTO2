@@ -151,6 +151,7 @@ class Trader:
         atr = atr_values(df, self.p.atr_len)
         times, o, h, l, c = (df[k].values for k in ("time", "open", "high", "low", "close"))
         exit_px = None
+        old_stop = t["stop"]
         for i in range(len(df)):
             if int(times[i]) <= t["last_bar"]:
                 continue
@@ -168,6 +169,9 @@ class Trader:
         if t["paper"]:
             if exit_px is not None:
                 self._close(sym, t, exit_px, "stop (papel)")
+            elif t["stop"] != old_stop:
+                tg.send(f"🔁 <b>{sym}</b> {'LONG' if t['dir'] == 1 else 'SHORT'} · {t['tf']} · mueve tu stop a "
+                        f"<code>{_px(t['stop'])}</code> ({result_r(t, t['stop']):+.2f}R asegurados)")
             return
         if abs(t["stop"] - t["sl_live"]) >= 0.05 * t["risk"]:
             self._move_stop(sym, t)
